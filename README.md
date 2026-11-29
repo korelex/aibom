@@ -23,7 +23,7 @@ result is an **AI bill of materials (AI-BOM)** in the CycloneDX 1.6 standard, pl
 - **License flags.** Llama, Gemma, Qwen, Stable Diffusion and other open models are flagged when their license sets
   conditions (for example, a monthly-user limit) or forbids commercial use, for your legal team to review.
 - **Standard output.** A schema-validated CycloneDX 1.6 file that other SBOM tools can read.
-- **Runs locally.** A scan of a folder on your machine does not use the network, and aibom uploads nothing unless you choose to connect it to KorelexOne and send a result (see [Optional: keep results in KorelexOne](#optional-keep-results-in-korelexone)).
+- **Runs locally.** A scan of a folder on your machine does not use the network, and aibom uploads nothing unless you choose to connect it to KorelexOne and send a result (see [Optional: keep results in KorelexOne](#optional-keep-results-in-korelexone)). Outside a scan, `aibom --version` and the guided menu check once a day for a newer release (see [Updating](#updating)).
 - **Measured accuracy.** On a blind test with five open-source apps it found 79% of the models named in their code,
   and 99% of what it reported was correct. [How this was measured](benchmark/README.md).
 
@@ -127,6 +127,22 @@ On Debian and Ubuntu, if `python3 -m venv` fails, install the venv module first:
 environment (a folder with `pyvenv.cfg`, whatever its name, or a conda environment) and its own earlier results, and
 says so in one line: they are tools, not your product. Scanning aibom's own folder is refused with the command to scan
 your project instead, and the guided menu started from aibom's folder offers the folder above it.
+
+## Updating
+
+aibom never updates itself. When you run `aibom --version` or open the guided menu in a terminal, it asks GitHub once a
+day for the newest [release](https://github.com/korelex/aibom/releases). If yours is older, it shows the new version and
+the command to install it:
+
+```bash
+python -m pip install --upgrade https://github.com/korelex/aibom/releases/download/vX.Y.Z/aibom-X.Y.Z-py3-none-any.whl
+```
+
+If you installed from a clone, you can also run `git pull` in that folder, then `python -m pip install .`
+
+The check reads one public address on `api.github.com` and sends nothing about you or your code (GitHub sees your IP
+address and your aibom version, as with any web request). It never runs during a scan, in CI or in a script, and
+`AIBOM_NO_UPDATE_CHECK=1` turns it off. Each release lists SHA-256 checksums of its files in `SHA256SUMS`.
 
 ## Usage
 
@@ -309,6 +325,18 @@ turns it off.
 
 Bug reports with a link to the code that was misread are the most useful contribution. To set up a development
 environment, run the tests and the benchmark, or update the model data, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Releasing (maintainers)
+
+Set the same new version in `pyproject.toml` and `aibom_engine/__init__.py`, merge to `main`, then tag that commit:
+
+```bash
+git tag vX.Y.Z
+git push origin vX.Y.Z
+```
+
+The release workflow checks the tag against the version, runs the tests, builds the package and publishes the GitHub
+release.
 
 ## License
 

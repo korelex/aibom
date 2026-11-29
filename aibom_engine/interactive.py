@@ -187,6 +187,14 @@ class Menu:
                 self.scan_menu(run_dir)
 
     def banner(self):
+        self._banner()
+        if self.say is print:
+            from .updates import check
+            line = check()
+            if line:
+                self.say(line + "\n")
+
+    def _banner(self):
         if self.say is print and ui.pretty():
             ui.console().print(ui.banner(__version__, cli.data_line()))
             ui.console().print(Text("After every step it shows the command that does the same without this menu.\n", style="dim"))
