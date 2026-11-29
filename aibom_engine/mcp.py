@@ -30,6 +30,7 @@ from .ids import slug
 from .packages.common import left_out_reason, normalize, purl
 from .packages.python import tomllib
 from .redact import PLACEHOLDER, redact
+from . import own
 from .triage import MAX_BYTES, SKIP_DIRS
 
 # A project's own .vscode folder is where VS Code keeps mcp.json, so unlike the other scan steps this one reads it.
@@ -589,6 +590,8 @@ def find(root, deadline=None, values=None):
         keep = []
         for d in sorted(d for d in dirs if d not in WALK_SKIP):
             path = os.path.join(base, d)
+            if own.kind(path):
+                continue  # aibom itself, a Python environment or aibom's results: not the product (triage says so)
             if not safety.is_link(path):
                 keep.append(d)
             elif d.lower() in CLIENT_FOLDERS:
