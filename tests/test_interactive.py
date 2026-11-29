@@ -318,11 +318,16 @@ from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
 from aibom_engine.interactive import Prompter, BACK
 spec = json.loads(sys.argv[1])
+import io
+from prompt_toolkit.output.plain_text import PlainTextOutput
+screen = io.StringIO()
 with create_pipe_input() as inp:
     inp.send_text(spec["keys"])
-    p = Prompter(input=inp, output=DummyOutput())
+    p = Prompter(input=inp, output=PlainTextOutput(screen) if spec["kind"] == "secret" else DummyOutput())
     try:
-        if spec["kind"] == "select":
+        if spec["kind"] == "secret":
+            r = p.secret("Paste the key")
+        elif spec["kind"] == "select":
             r = p.select("?", [tuple(c) for c in spec["choices"]], search=spec.get("search", False))
         else:
             check = (lambda t: True if t != "x" else "not x") if spec.get("validate") else None
@@ -330,6 +335,8 @@ with create_pipe_input() as inp:
         out = {"result": "<BACK>" if r is BACK else r}
     except KeyboardInterrupt:
         out = {"raised": "KeyboardInterrupt"}
+if spec["kind"] == "secret":
+    out["screen"] = screen.getvalue()
 print(json.dumps(out))
 """
 
@@ -348,6 +355,14 @@ class RealPrompts(unittest.TestCase):
         return json.loads(done.stdout.strip().splitlines()[-1])
 
     CHOICES = [("Scan", "scan"), ("Open", "open"), ("Quit", "quit")]
+
+    def test_a_pasted_key_comes_back_whole_and_is_never_drawn(self):
+        key = "kxp_" + "3f2a9c1e5b7d4e8f9a012c3d4e5f6a7b" + "_" + "Ab3_-" * 8 + "Ab3"
+        got = self.ask(key + "\r", "secret")
+        self.assertEqual(got["result"], key)
+        self.assertIn("Paste the key", got["screen"])  # the question was drawn
+        self.assertNotIn("3f2a9c1e5b7d", got["screen"])  # the key was not
+        self.assertEqual(self.ask("kxp_abc\x1b", "secret")["result"], "<BACK>")
 
     def test_arrows_and_enter_choose(self):
         self.assertEqual(self.ask("\r", choices=self.CHOICES), {"result": "scan"})
