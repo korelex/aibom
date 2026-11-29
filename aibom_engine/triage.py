@@ -3,7 +3,7 @@ import os
 import re
 from dataclasses import dataclass
 
-from . import safety
+from . import own, safety
 
 SKIP_DIRS = {".git", "node_modules", ".next", "dist", "build", "__pycache__", ".venv", "venv", ".svelte-kit", "coverage",
              ".mypy_cache", ".pytest_cache", ".idea", ".vscode", "site-packages", "target"}
@@ -55,15 +55,22 @@ def classify(rel):
     return "other"
 
 
-def triage(root, left=None):
-    """Every file to look at. Links, junctions and special files are never followed: their paths are added to `left`."""
+def triage(root, left=None, skipped=None):
+    """Every file to look at. Links, junctions and special files are never followed: their paths are added to `left`.
+    aibom itself, Python environments and aibom's own results are tools, not product: (path, kind) goes to `skipped`."""
     out = []
     left = [] if left is None else left
+    skipped = [] if skipped is None else skipped
     for base, dirs, files in os.walk(root):
         keep = []
         for d in sorted(d for d in dirs if d not in SKIP_DIRS):
-            if safety.is_link(os.path.join(base, d)):
-                left.append(os.path.relpath(os.path.join(base, d), root).replace(os.sep, "/"))
+            path = os.path.join(base, d)
+            if safety.is_link(path):
+                left.append(os.path.relpath(path, root).replace(os.sep, "/"))
+                continue
+            what = own.kind(path)
+            if what:
+                skipped.append((os.path.relpath(path, root).replace(os.sep, "/"), what))
             else:
                 keep.append(d)
         dirs[:] = keep

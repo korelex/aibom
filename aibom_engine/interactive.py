@@ -204,8 +204,14 @@ class Menu:
     # -- scanning --------------------------------------------------------------------------------------------------------
     def scan(self):
         """Ask what to scan, run the scan, and return the folder with the results (None when it was cancelled or failed)."""
+        default, where = ".", "this folder"
+        from . import own
+        if own.kind(os.getcwd()):  # started from aibom's own folder (or a Python environment): the project is the folder above
+            default = os.path.dirname(os.getcwd())
+            where = "the folder above aibom, %s" % (os.path.basename(default) or default)
         while True:
-            source = self.ask.text("Folder or GitHub link to scan (Enter = this folder, or type a link such as owner/repo):", default=".", validate=check_source)
+            source = self.ask.text("Folder or GitHub link to scan (Enter = %s, or type a link such as owner/repo):" % where, default=default,
+                                   validate=check_source)
             if source is BACK:
                 return None
             src = parse(source)

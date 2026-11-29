@@ -123,6 +123,11 @@ Python you ran it with. If your shell then says `aibom` is not recognised, that 
 
 On Debian and Ubuntu, if `python3 -m venv` fails, install the venv module first: `sudo apt install python3-venv`.
 
+**aibom inside your project folder is fine.** When you scan the project, aibom leaves out its own folder, any Python
+environment (a folder with `pyvenv.cfg`, whatever its name, or a conda environment) and its own earlier results, and
+says so in one line: they are tools, not your product. Scanning aibom's own folder is refused with the command to scan
+your project instead, and the guided menu started from aibom's folder offers the folder above it.
+
 ## Usage
 
 | Command | What it does |

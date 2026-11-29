@@ -4,7 +4,7 @@ import json
 import os
 import time
 
-from . import MAX_SECONDS, __version__, safety
+from . import MAX_SECONDS, __version__, own, safety
 from .db import resolve_model
 from . import packages as package_finder
 from .finders import context, dictionary, shapes
@@ -95,14 +95,17 @@ def unread(found):
 def run(root, out, finders=("dictionary", "context", "shapes"), app=None, source="", log=None, max_seconds=MAX_SECONDS, links=None, fail_on=None):
     log = log or (lambda msg: None)
     root = os.path.abspath(root)
+    own.refuse_root(root)  # aibom's own folder, a Python environment or earlier results is never "the product"
     app = app or os.path.basename(root.rstrip("/\\")) or "app"
     out = safety.output_path(out, scanned=root)
     os.makedirs(out, exist_ok=True)
     t0 = time.time()
     warnings, incomplete = [], []  # incomplete: why this scan must not be read as a pass
     log("Sorting the files ...")
-    left = []
-    files = triage(root, left)
+    left, skipped = [], []
+    files = triage(root, left, skipped)
+    if skipped:
+        warnings.append(own.note(skipped))
     if left:
         warnings.append(f"{len(left):,} {'link or special file was' if len(left) == 1 else 'links or special files were'} not followed "
                         f"({', '.join(repr(p) for p in left[:3])}{' ...' if len(left) > 3 else ''}): aibom reads only real files inside the scanned folder.")
