@@ -102,6 +102,14 @@ class MenuFlows(InTempFolder):
         cls.repo.close()
         cls.saved.cleanup()
 
+    def setUp(self):
+        super().setUp()
+        settings = tempfile.TemporaryDirectory()  # never the person's own KorelexOne connection
+        self.addCleanup(settings.cleanup)
+        patch = mock.patch.dict(os.environ, {"APPDATA": settings.name, "XDG_CONFIG_HOME": settings.name})
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def test_scan_then_look_at_everything(self):
         source = self.repo.tmp.name
         app = os.path.basename(source)
@@ -169,13 +177,18 @@ class MenuFlows(InTempFolder):
     def test_the_menu_offers_only_what_exists(self):
         prompts = Scripted(("What do you want to do", "quit"))
         self.drive(prompts)
-        self.assertEqual(prompts.offered(0), ["scan", "quit"])  # no saved scan, so no "look at a scan"
+        self.assertEqual(prompts.offered(0), ["scan", "kx-connect", "quit"])  # no saved scan, so no "look at a scan"
         import shutil
         os.makedirs("runs")
         shutil.copytree(self.first, os.path.join("runs", "first"))
         prompts = Scripted(("What do you want to do", "quit"))
         self.drive(prompts)
-        self.assertEqual(prompts.offered(0), ["scan", "open", "quit"])
+        self.assertEqual(prompts.offered(0), ["scan", "open", "kx-connect", "quit"])
+        from aibom_engine.korelex import connection
+        connection.save("kxp_" + "1" * 32 + "_" + "A" * 43)  # once connected, the offer is to send
+        prompts = Scripted(("What do you want to do", "quit"))
+        self.drive(prompts)
+        self.assertEqual(prompts.offered(0), ["scan", "open", "kx-send", "quit"])
 
     def test_a_scan_made_before_packages_has_no_package_entries(self):
         import shutil
@@ -186,7 +199,7 @@ class MenuFlows(InTempFolder):
         prompts = Scripted(("What do you want to do", "open"), ("Which scan", old), ("first", "back"), ("What do you want to do", "quit"))
         self.drive(prompts)
         # asked: 0 = the main menu, 1 = which scan, 2 = what to see in it
-        self.assertEqual(prompts.offered(2), ["report", "pdf", "models", "explain", "left", "rebuild", "back"])
+        self.assertEqual(prompts.offered(2), ["report", "pdf", "models", "explain", "left", "rebuild", "kx-send", "back"])
 
     def test_an_existing_scan_asks_before_it_is_replaced(self):
         import shutil
@@ -305,11 +318,16 @@ from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
 from aibom_engine.interactive import Prompter, BACK
 spec = json.loads(sys.argv[1])
+import io
+from prompt_toolkit.output.plain_text import PlainTextOutput
+screen = io.StringIO()
 with create_pipe_input() as inp:
     inp.send_text(spec["keys"])
-    p = Prompter(input=inp, output=DummyOutput())
+    p = Prompter(input=inp, output=PlainTextOutput(screen) if spec["kind"] == "secret" else DummyOutput())
     try:
-        if spec["kind"] == "select":
+        if spec["kind"] == "secret":
+            r = p.secret("Paste the key")
+        elif spec["kind"] == "select":
             r = p.select("?", [tuple(c) for c in spec["choices"]], search=spec.get("search", False))
         else:
             check = (lambda t: True if t != "x" else "not x") if spec.get("validate") else None
@@ -317,6 +335,8 @@ with create_pipe_input() as inp:
         out = {"result": "<BACK>" if r is BACK else r}
     except KeyboardInterrupt:
         out = {"raised": "KeyboardInterrupt"}
+if spec["kind"] == "secret":
+    out["screen"] = screen.getvalue()
 print(json.dumps(out))
 """
 
@@ -335,6 +355,14 @@ class RealPrompts(unittest.TestCase):
         return json.loads(done.stdout.strip().splitlines()[-1])
 
     CHOICES = [("Scan", "scan"), ("Open", "open"), ("Quit", "quit")]
+
+    def test_a_pasted_key_comes_back_whole_and_is_never_drawn(self):
+        key = "kxp_" + "3f2a9c1e5b7d4e8f9a012c3d4e5f6a7b" + "_" + "Ab3_-" * 8 + "Ab3"
+        got = self.ask(key + "\r", "secret")
+        self.assertEqual(got["result"], key)
+        self.assertIn("Paste the key", got["screen"])  # the question was drawn
+        self.assertNotIn("3f2a9c1e5b7d", got["screen"])  # the key was not
+        self.assertEqual(self.ask("kxp_abc\x1b", "secret")["result"], "<BACK>")
 
     def test_arrows_and_enter_choose(self):
         self.assertEqual(self.ask("\r", choices=self.CHOICES), {"result": "scan"})

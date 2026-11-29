@@ -181,8 +181,9 @@ def version_text():
         meta = load_db().get("meta") or {}
     except Exception:
         pass
-    return "aibom %s\n  model data:          %s\n  vulnerability data:  %s" % (
-        __version__, meta.get("built", "unknown"), (meta.get("vulnerabilities") or {}).get("fetched", "unknown"))
+    from .korelex import engine_id
+    return "aibom %s\n  model data:          %s\n  vulnerability data:  %s\n  id for KorelexOne:    %s" % (
+        __version__, meta.get("built", "unknown"), (meta.get("vulnerabilities") or {}).get("fetched", "unknown"), engine_id())
 
 
 def package_detail(app, packages, name, links):
@@ -457,6 +458,9 @@ def do_scan(a):
             raise SourceError("The AI-BOM did not pass the format check: " + str(r["error"]))
         if a.open:
             open_report(out)
+        if not a.quiet:
+            from .korelex.commands import after_scan
+            after_scan(out)  # optional, only for a person at a terminal; never changes the result or the exit code
         gate(a, r)
         return
     w = width()
@@ -514,7 +518,26 @@ def do_scan(a):
         raise SourceError("The AI-BOM did not pass the format check: " + str(r["error"]))
     if a.open:
         open_report(out)
+    if not a.quiet:
+        from .korelex.commands import after_scan
+        after_scan(out)  # optional, only for a person at a terminal; never changes the result or the exit code
     gate(a, r)
+
+
+def korelex_command(a):
+    from .interactive import Prompter, is_interactive
+    from .korelex import commands
+    ask = Prompter() if is_interactive() else None
+    if a.korelex_cmd == "connect":
+        commands.connect(ask)
+    elif a.korelex_cmd == "disconnect":
+        commands.disconnect()
+    elif a.korelex_cmd == "status":
+        commands.status()
+    elif a.korelex_cmd == "send":
+        commands.send_run(a.run_dir, yes=a.yes, ask=ask)
+    elif a.korelex_cmd == "result":
+        commands.result(a.run_dir, a.project, a.out)
 
 
 def main():
@@ -568,6 +591,18 @@ def main():
     b = sub.add_parser("rebuild", help="rebuild the report and spreadsheet of a finished scan, or of every scan in a folder (--all)")
     b.add_argument("run_dir")
     b.add_argument("--all", action="store_true", help="treat run_dir as a folder that holds many scans")
+    kx = sub.add_parser("korelex", help="optional: connect aibom to a KorelexOne project and send a scan's result (never your code)")
+    kxs = kx.add_subparsers(dest="korelex_cmd", required=True)
+    kxs.add_parser("connect", help="keep the key from your KorelexOne project page (asked for, hidden; never on the command line)")
+    kxs.add_parser("disconnect", help="remove the key from this computer")
+    kxs.add_parser("status", help="say whether aibom is connected, and this aibom's id for KorelexOne")
+    ks = kxs.add_parser("send", help="send a finished scan's result (default: the newest scan); the first time it shows what is sent and asks")
+    ks.add_argument("run_dir", nargs="?")
+    ks.add_argument("--yes", action="store_true", help="send without asking (only after you have read the result once)")
+    kr = kxs.add_parser("result", help="write the result file only, to upload on the project page yourself; sends nothing")
+    kr.add_argument("run_dir", nargs="?")
+    kr.add_argument("--project", required=True, help="the project id shown on the KorelexOne project page")
+    kr.add_argument("--out", help="where to write it (default: korelex-result.json in the scan folder)")
     a = p.parse_args()
     if a.plain:
         from . import ui
@@ -599,6 +634,8 @@ def main():
             vulns_view(a.run_dir, a.severity, a.called, a.all)
         elif a.cmd == "sarif":
             write_sarif(a.run_dir, a.prefix, a.output)
+        elif a.cmd == "korelex":
+            korelex_command(a)
         elif a.cmd == "rebuild":
             dirs = sorted(os.path.join(a.run_dir, d) for d in os.listdir(a.run_dir) if os.path.exists(os.path.join(a.run_dir, d, "merged.json"))) if a.all else [a.run_dir]
             for d in dirs:
