@@ -611,6 +611,10 @@ def main():
     try:
         if a.version:
             print(version_text())
+            from .updates import check
+            line = check()
+            if line:
+                print("\n" + line)
             return
         if a.cmd is None:
             from . import interactive

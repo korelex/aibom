@@ -46,3 +46,11 @@ jobs:
       # Builds the wheel, installs it in a clean virtualenv and scans a small app with the installed `aibom`.
       # Catches data files that are missing from the package, which pytest on a checkout cannot see.
       - run: python scripts/smoke_wheel.py
+      # The same stamp and check a release does, so a packaging mistake shows on the pull request, not on release day.
+      - shell: bash
+        run: |
+          commit="$(git rev-parse HEAD)"
+          version="$(python -c 'import sys, aibom_engine; sys.stdout.write(aibom_engine.__version__)')"
+          printf '%s\n' "$commit" > aibom_engine/korelex/BUILD_COMMIT
+          python -m build --outdir dist .
+          python scripts/release_check.py "v$version" --wheel dist --commit "$commit"
