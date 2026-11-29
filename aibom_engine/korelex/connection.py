@@ -1,6 +1,8 @@
 """The connection to one KorelexOne project: a key kept in your own settings folder, readable by you only.
 
 The key is never taken from the command line (it would stay in your shell history) and never printed back."""
+from __future__ import annotations  # aibom supports Python 3.9
+
 import json
 import os
 import pathlib
