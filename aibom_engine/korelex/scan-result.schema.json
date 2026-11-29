@@ -1,0 +1,195 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://korelex.ai/contracts/scan-result/1.0.0",
+  "title": "KorelexOne scan result 1.0.0",
+  "description": "The only document a scanner may send. Facts and identifiers: no code, snippet, free text, secret value, URL or absolute path. Severity of a finding is reported by the scanner and bounded by rule; the server recomputes model lifecycle and vulnerabilities from the names and versions.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "scanner", "source", "completeness", "models", "packages", "mcp_servers", "model_files", "findings", "limits"],
+  "properties": {
+    "schema": {"const": "scan-result/1.0.0"},
+    "scanner": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["engine_commit", "engine_version", "connector_version", "model_data_date", "advisory_data_date"],
+      "properties": {
+        "engine_commit": {"$ref": "#/$defs/commit"},
+        "engine_version": {"$ref": "#/$defs/semver"},
+        "connector_version": {"$ref": "#/$defs/semver"},
+        "model_data_date": {"$ref": "#/$defs/day"},
+        "advisory_data_date": {"$ref": "#/$defs/day"}
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["project_id", "commit", "branch", "dirty", "files"],
+      "properties": {
+        "project_id": {"type": "string", "pattern": "^(?![\\s\\S]*[\\r\\n])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
+        "commit": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/commit"}]},
+        "branch": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/identifier"}]},
+        "dirty": {"type": ["boolean", "null"]},
+        "files": {"$ref": "#/$defs/count"}
+      }
+    },
+    "completeness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["complete", "reasons", "not_read", "withheld"],
+      "properties": {
+        "complete": {"type": "boolean"},
+        "reasons": {
+          "type": "array",
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {"enum": ["time-limit", "check-failed", "too-many-items", "file-not-fetched", "file-not-parsed", "submodule-not-fetched", "lfs-not-fetched", "result-trimmed", "unknown"]}
+        },
+        "not_read": {"$ref": "#/$defs/count"},
+        "withheld": {"$ref": "#/$defs/count"}
+      },
+      "allOf": [
+        {"if": {"properties": {"complete": {"const": true}}}, "then": {"properties": {"reasons": {"maxItems": 0}}}, "else": {"properties": {"reasons": {"minItems": 1}}}}
+      ]
+    },
+    "models": {"type": "array", "maxItems": 5000, "items": {"$ref": "#/$defs/model"}},
+    "packages": {"type": "array", "maxItems": 5000, "items": {"$ref": "#/$defs/package"}},
+    "mcp_servers": {"type": "array", "maxItems": 1000, "items": {"$ref": "#/$defs/mcp_server"}},
+    "model_files": {"type": "array", "maxItems": 2000, "items": {"$ref": "#/$defs/model_file"}},
+    "findings": {"type": "array", "maxItems": 10000, "items": {"$ref": "#/$defs/finding"}},
+    "limits": {
+      "type": "array",
+      "maxItems": 10,
+      "uniqueItems": true,
+      "items": {"enum": ["runtime-choice", "single-repository", "python-and-javascript-packages", "mcp-config-files-only", "model-files-by-extension", "keys-on-disk-only", "unknown-names"]}
+    }
+  },
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0, "maximum": 10000000},
+    "commit": {"type": "string", "minLength": 40, "maxLength": 40, "pattern": "^[0-9a-f]{40}$"},
+    "semver": {"type": "string", "maxLength": 20, "pattern": "^(?![\\s\\S]*[\\r\\n])[0-9]+\\.[0-9]+\\.[0-9]+$"},
+    "day": {"type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+    "identifier": {
+      "description": "A name: one token, no whitespace, quotes, brackets or statement punctuation, so a line of code cannot fit in it. Never a drive or home path, and never climbs out with '..'.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160,
+      "pattern": "^(?![\\s\\S]*[\\r\\n])(?![\\s\\S]*://)(?![A-Za-z]:/)(?!~/)(?![\\s\\S]*(?:^|/)\\.\\.(?:/|$))[A-Za-z0-9@_.~\\[][A-Za-z0-9@_.~:/+\\-\\[\\]]*$"
+    },
+    "label": {
+      "description": "A display name that may hold spaces, for MCP servers. Never a drive path, and never climbs out with '..'.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^(?![\\s\\S]*[\\r\\n])(?![\\s\\S]*://)(?![A-Za-z]:/)(?![\\s\\S]*(?:^|/)\\.\\.(?:/|$))[A-Za-z0-9@_][A-Za-z0-9@_.:/+ \\-]*$"
+    },
+    "path": {
+      "description": "Relative, forward slashes, no climbing out, no control or direction characters.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^(?!/)(?![A-Za-z]:)(?![\\s\\S]*://)(?![\\s\\S]*(?:^|/)\\.\\.(?:/|$))[^\\u0000-\\u001f\\u007f-\\u009f\\u200b-\\u200f\\u2028-\\u202e\\u2066-\\u2069\\\\]+(?![\\s\\S])"
+    },
+    "place": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "line"],
+      "properties": {
+        "file": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/path"}]},
+        "line": {"$ref": "#/$defs/count"}
+      }
+    },
+    "places": {"type": "array", "maxItems": 10, "items": {"$ref": "#/$defs/place"}},
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "role", "confidence", "evidence", "places", "places_total"],
+      "properties": {
+        "name": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/identifier"}]},
+        "role": {"enum": ["used", "listed", "other"]},
+        "confidence": {"enum": ["declared", "inferred"]},
+        "evidence": {"enum": ["called", "imported", "declared", "unknown"]},
+        "places": {"$ref": "#/$defs/places"},
+        "places_total": {"$ref": "#/$defs/count"}
+      }
+    },
+    "package": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ecosystem", "name", "version", "direct", "evidence", "places", "places_total"],
+      "properties": {
+        "ecosystem": {"enum": ["pypi", "npm"]},
+        "name": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/identifier"}]},
+        "version": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/identifier"}]},
+        "direct": {"type": ["boolean", "null"]},
+        "evidence": {"enum": ["called", "imported", "declared"]},
+        "places": {"$ref": "#/$defs/places"},
+        "places_total": {"$ref": "#/$defs/count"}
+      }
+    },
+    "mcp_server": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "transport", "ecosystem", "package", "version", "pinned", "env_names", "enabled", "place"],
+      "properties": {
+        "name": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/label"}]},
+        "transport": {"enum": ["stdio", "http", "sse", "remote", "unknown"]},
+        "ecosystem": {"enum": ["npm", "pypi", "docker", "source", "none"]},
+        "package": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/identifier"}]},
+        "version": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/identifier"}]},
+        "pinned": {"type": ["boolean", "null"]},
+        "env_names": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {"type": "string", "maxLength": 64, "pattern": "^(?![\\s\\S]*[\\r\\n])[A-Z_][A-Z0-9_]*$"}
+        },
+        "enabled": {"type": ["boolean", "null"]},
+        "place": {"$ref": "#/$defs/place"}
+      }
+    },
+    "model_file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "format", "status", "location"],
+      "properties": {
+        "file": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/path"}]},
+        "format": {"type": "string", "maxLength": 48, "pattern": "^(?![\\s\\S]*[\\r\\n])[A-Za-z0-9 .,()/+_\\-]*$"},
+        "status": {"enum": ["safe-format", "scanned", "partly-scanned", "not-scanned"]},
+        "location": {"$ref": "#/$defs/location"}
+      }
+    },
+    "location": {"enum": ["", "test", "example", "docs", "vendored", "data"]},
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rule", "severity", "subject", "place", "fingerprint", "occurrence"],
+      "properties": {
+        "rule": {
+          "enum": [
+            "model.retired", "model.deprecated", "model.floating-alias", "model.unpinned-hf-repo", "model.license-restricted", "model.license-unknown",
+            "mcp.plaintext-secret", "mcp.shell-command", "mcp.unpinned-package", "mcp.package-from-url", "mcp.broad-filesystem-path",
+            "secret.api-key",
+            "model-file.dangerous-call", "model-file.unresolved-import", "model-file.mislabelled", "model-file.pickle-format", "model-file.keras-lambda", "model-file.not-scanned",
+            "code.trust-remote-code"
+          ]
+        },
+        "severity": {"enum": ["info", "low", "medium", "high"]},
+        "subject": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/label"}, {"$ref": "#/$defs/identifier"}]},
+        "place": {"$ref": "#/$defs/place"},
+        "fingerprint": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$"},
+        "occurrence": {"type": "integer", "minimum": 1, "maximum": 10000}
+      },
+      "allOf": [
+        {"if": {"properties": {"rule": {"const": "model.retired"}}}, "then": {"properties": {"severity": {"const": "high"}}}},
+        {"if": {"properties": {"rule": {"enum": ["model.deprecated", "model.license-restricted", "mcp.unpinned-package", "mcp.package-from-url"]}}}, "then": {"properties": {"severity": {"const": "medium"}}}},
+        {"if": {"properties": {"rule": {"const": "model.floating-alias"}}}, "then": {"properties": {"severity": {"const": "low"}}}},
+        {"if": {"properties": {"rule": {"enum": ["model.unpinned-hf-repo", "model.license-unknown"]}}}, "then": {"properties": {"severity": {"const": "info"}}}},
+        {"if": {"properties": {"rule": {"enum": ["mcp.plaintext-secret", "mcp.shell-command", "mcp.broad-filesystem-path"]}}}, "then": {"properties": {"severity": {"enum": ["medium", "high"]}}}},
+        {"if": {"properties": {"rule": {"const": "secret.api-key"}}}, "then": {"properties": {"severity": {"enum": ["low", "medium", "high"]}}}},
+        {"if": {"properties": {"rule": {"const": "model-file.dangerous-call"}}}, "then": {"properties": {"severity": {"enum": ["low", "medium", "high"]}}}},
+        {"if": {"properties": {"rule": {"const": "model-file.mislabelled"}}}, "then": {"properties": {"severity": {"enum": ["medium", "high"]}}}},
+        {"if": {"properties": {"rule": {"enum": ["model-file.unresolved-import", "model-file.pickle-format", "model-file.keras-lambda", "code.trust-remote-code"]}}}, "then": {"properties": {"severity": {"enum": ["low", "medium"]}}}},
+        {"if": {"properties": {"rule": {"const": "model-file.not-scanned"}}}, "then": {"properties": {"severity": {"enum": ["info", "low"]}}}}
+      ]
+    }
+  }
+}

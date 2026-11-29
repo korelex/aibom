@@ -102,6 +102,14 @@ class MenuFlows(InTempFolder):
         cls.repo.close()
         cls.saved.cleanup()
 
+    def setUp(self):
+        super().setUp()
+        settings = tempfile.TemporaryDirectory()  # never the person's own KorelexOne connection
+        self.addCleanup(settings.cleanup)
+        patch = mock.patch.dict(os.environ, {"APPDATA": settings.name, "XDG_CONFIG_HOME": settings.name})
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def test_scan_then_look_at_everything(self):
         source = self.repo.tmp.name
         app = os.path.basename(source)
@@ -169,13 +177,18 @@ class MenuFlows(InTempFolder):
     def test_the_menu_offers_only_what_exists(self):
         prompts = Scripted(("What do you want to do", "quit"))
         self.drive(prompts)
-        self.assertEqual(prompts.offered(0), ["scan", "quit"])  # no saved scan, so no "look at a scan"
+        self.assertEqual(prompts.offered(0), ["scan", "kx-connect", "quit"])  # no saved scan, so no "look at a scan"
         import shutil
         os.makedirs("runs")
         shutil.copytree(self.first, os.path.join("runs", "first"))
         prompts = Scripted(("What do you want to do", "quit"))
         self.drive(prompts)
-        self.assertEqual(prompts.offered(0), ["scan", "open", "quit"])
+        self.assertEqual(prompts.offered(0), ["scan", "open", "kx-connect", "quit"])
+        from aibom_engine.korelex import connection
+        connection.save("kxp_" + "1" * 32 + "_" + "A" * 43)  # once connected, the offer is to send
+        prompts = Scripted(("What do you want to do", "quit"))
+        self.drive(prompts)
+        self.assertEqual(prompts.offered(0), ["scan", "open", "kx-send", "quit"])
 
     def test_a_scan_made_before_packages_has_no_package_entries(self):
         import shutil
@@ -186,7 +199,7 @@ class MenuFlows(InTempFolder):
         prompts = Scripted(("What do you want to do", "open"), ("Which scan", old), ("first", "back"), ("What do you want to do", "quit"))
         self.drive(prompts)
         # asked: 0 = the main menu, 1 = which scan, 2 = what to see in it
-        self.assertEqual(prompts.offered(2), ["report", "pdf", "models", "explain", "left", "rebuild", "back"])
+        self.assertEqual(prompts.offered(2), ["report", "pdf", "models", "explain", "left", "rebuild", "kx-send", "back"])
 
     def test_an_existing_scan_asks_before_it_is_replaced(self):
         import shutil

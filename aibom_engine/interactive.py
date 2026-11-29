@@ -93,6 +93,11 @@ class Prompter:
         return self._ask(questionary.select(message, choices=items, instruction=instruction, use_search_filter=search,
                                             use_jk_keys=not search, **self._io, **self.look()))
 
+    def secret(self, message):
+        """Like text, but what is typed or pasted is not shown (for a key)."""
+        import questionary
+        return self._ask(questionary.password(message, instruction="(hidden; Esc to go back) ", **self._io, **self.look()))
+
     def text(self, message, default="", validate=None):
         """A line of text. Enter on an empty line means `default`, which is shown in the question, not typed for the person."""
         import questionary
@@ -164,10 +169,19 @@ class Menu:
             choices = [("Scan a folder or a GitHub link", "scan")]
             if runs:
                 choices.append(("Look at a scan I already made (%d found)" % len(runs), "open"))
+            from .korelex import connection
+            connected = connection.load() is not None
+            if connected and runs:
+                choices.append(("Send a scan to KorelexOne", "kx-send"))
+            elif not connected:
+                choices.append(("Connect to KorelexOne (optional: keep your results there)", "kx-connect"))
             choices.append(("Quit", "quit"))
             pick = self.ask.select("What do you want to do?", choices)
             if pick is BACK or pick == "quit":
                 return 0
+            if pick in ("kx-connect", "kx-send"):
+                self.korelex(pick, runs)
+                continue
             run_dir = self.scan() if pick == "scan" else self.choose_run(runs)
             if run_dir:
                 self.scan_menu(run_dir)
@@ -245,7 +259,7 @@ class Menu:
             if names:
                 choices.append(("Look closer at one AI package", "package"))
             choices += [("See the names that were left out, and why", "left"), ("Rebuild the report and spreadsheets", "rebuild"),
-                        ("Back to the main menu", "back")]
+                        ("Send this scan to KorelexOne (optional)", "kx-send"), ("Back to the main menu", "back")]
             pick = self.ask.select("%s: what do you want to see?" % app, choices)
             if pick is BACK or pick == "back":
                 return
@@ -264,6 +278,8 @@ class Menu:
                 self.action(lambda: cli.show(run_dir, 20, False, True), command_line("show", r, "--left-out"))
             elif pick == "rebuild":
                 self.action(lambda: self.rebuild(run_dir), command_line("rebuild", r))
+            elif pick == "kx-send":
+                self.korelex("kx-send", [run_dir])
             elif pick == "explain":
                 model = self.ask.select("Which model?", [(m, m) for m in models], search=True)
                 if model is not BACK:
@@ -272,6 +288,25 @@ class Menu:
                 package = self.ask.select("Which package?", [(n, n) for n in names], search=True)
                 if package is not BACK:
                     self.action(lambda: cli.packages_view(run_dir, package), command_line("packages", r, package))
+
+    def korelex(self, pick, runs):
+        """Connect to KorelexOne, or send one scan there. Problems are said, never raised."""
+        from .korelex import commands, connection
+
+        def connect_then_offer():
+            if commands.connect(self.ask, self.say) and runs:
+                if self.ask.select("Send your newest scan now?", [("Send", "send"), ("Not now", "no")]) == "send":
+                    commands.send_run(runs[0], ask=self.ask, say=self.say)
+
+        def send_one():
+            if connection.load() is None:
+                connect_then_offer()
+                return
+            run_dir = runs[0] if len(runs) == 1 else self.choose_run(runs)
+            if run_dir:
+                commands.send_run(run_dir, ask=self.ask, say=self.say)
+        self.action(connect_then_offer if pick == "kx-connect" else send_one,
+                    command_line("korelex", "connect") if pick == "kx-connect" else command_line("korelex", "send"))
 
     @staticmethod
     def rebuild(run_dir):

@@ -23,7 +23,7 @@ result is an **AI bill of materials (AI-BOM)** in the CycloneDX 1.6 standard, pl
 - **License flags.** Llama, Gemma, Qwen, Stable Diffusion and other open models are flagged when their license sets
   conditions (for example, a monthly-user limit) or forbids commercial use, for your legal team to review.
 - **Standard output.** A schema-validated CycloneDX 1.6 file that other SBOM tools can read.
-- **Runs locally.** A scan of a folder on your machine does not use the network, and aibom never uploads anything.
+- **Runs locally.** A scan of a folder on your machine does not use the network, and aibom uploads nothing unless you choose to connect it to KorelexOne and send a result (see [Optional: keep results in KorelexOne](#optional-keep-results-in-korelexone)).
 - **Measured accuracy.** On a blind test with five open-source apps it found 79% of the models named in their code,
   and 99% of what it reported was correct. [How this was measured](benchmark/README.md).
 
@@ -252,6 +252,37 @@ For the same code, a scan on the same day writes the same `aibom.cdx.json`, `rep
   aibom does not prove that a request from outside reaches the code.
 
 How each of these is decided, and where the data comes from, is in [docs/how-it-works.md](docs/how-it-works.md).
+
+## Optional: keep results in KorelexOne
+
+aibom works fully on its own. If your team uses KorelexOne, you can also keep each scan's result there, next to your
+other AI risk work. This is off until you turn it on.
+
+1. In KorelexOne, open your project, then **Scan on my computer**, and select **Create key**. The key works for that one
+   project only, and you can cancel it there at any time.
+2. Run `aibom korelex connect` and paste the key. It is hidden as you paste it and kept in your own settings folder,
+   readable by you only. It is never passed on the command line.
+3. Scan as usual, then run `aibom korelex send`, or answer **Send** when aibom offers it after a scan.
+
+The first time, aibom shows what will be sent and asks before sending. The exact result is saved next to the scan as
+`korelex-result.json`, so you can open it first.
+
+**What is sent:** the names and versions of the AI models, AI packages, MCP servers and model files found, the
+problems found, and the file and line where each one is.
+
+**What is never sent:** your code, comments, keys or passwords, or absolute paths.
+
+Typing `aibom` on its own and finishing a scan both offer to connect until you do. Choosing **Not now** never stops or
+fails a scan. The offer appears only when you are at a terminal, never in CI or a script. `AIBOM_NO_KORELEX_PROMPT=1`
+turns it off.
+
+| Command | What it does |
+| --- | --- |
+| `aibom korelex connect` | Keep the key from your project page |
+| `aibom korelex send [scan folder] [--yes]` | Send a finished scan (the newest by default) |
+| `aibom korelex result --project <id> [--out file]` | Write the result file only, to upload on the project page yourself. Sends nothing |
+| `aibom korelex status` | Say whether aibom is connected, and this aibom's id for KorelexOne |
+| `aibom korelex disconnect` | Remove the key from this computer |
 
 ## What it does not do yet
 
