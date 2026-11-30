@@ -1,0 +1,47 @@
+name: aibom report
+description: Send the findings and the AI inventory of an aibom scan to KorelexOne. It checks out nothing and never fails your check.
+author: Korelex
+
+# Used only by the check file KorelexOne generates. The job needs the permission id-token write and, before this step, the
+# artifact the aibom action saved. What is sent: the AI models, AI packages, MCP servers, model files and risks, with their
+# names, versions and file places. Never code, comments, keys, passwords or absolute paths.
+
+inputs:
+  audience:
+    description: The address of this check, from KorelexOne. GitHub's token is made for it only.
+    required: true
+  project:
+    description: The KorelexOne project id.
+    required: true
+  results:
+    description: The folder the scan's artifact was downloaded to.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # The runner's own Python and three packages pinned by hash: this job can get an identity token, so it runs as
+    # little other code as possible. -I: nothing is imported from the working folder.
+    - name: Prepare
+      id: prepare
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        venv="$RUNNER_TEMP/korelex-report"
+        if python3 -I -m venv "$venv" && "$venv/bin/python" -I -m pip install --disable-pip-version-check --quiet \
+            --require-hashes --no-deps --only-binary=:all: -r "$ACTION_PATH/requirements.txt"; then
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "::warning title=KorelexOne::The report step could not be installed, so nothing was sent. Your check is not affected. See this step's log. (ci.report-failed)"
+        fi
+
+    - name: Send to KorelexOne
+      if: ${{ steps.prepare.outputs.ready == 'true' }}
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        KX_AUDIENCE: ${{ inputs.audience }}
+        KX_PROJECT: ${{ inputs.project }}
+        KX_RESULTS: ${{ inputs.results }}
+      run: '"$RUNNER_TEMP/korelex-report/bin/python" -I "$ACTION_PATH/report.py"'
