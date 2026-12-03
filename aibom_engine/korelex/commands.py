@@ -61,12 +61,38 @@ def build(run_dir, project_id):
     return doc, path
 
 
+# KorelexOne's own rule for AI packages with known security problems: one problem per package, as serious as its worst
+# advisory. aibom counts them the same way, so the numbers here match the project page.
+SEVERITY_OF_ADVISORY = {"critical": "high", "high": "high", "medium": "medium", "moderate": "medium", "low": "low"}
+ADVISORY_ORDER = ("critical", "high", "medium", "moderate", "low")
+
+
+def package_problems(doc):
+    """The severities of the problems KorelexOne adds for the result's AI packages with known security problems."""
+    from .. import db as aibom_db
+    data, out = aibom_db.load_db(), []
+    for p in doc["packages"]:
+        if not (p["name"] and p["version"]):
+            continue
+        found = aibom_db.vulnerability_check(p["ecosystem"], p["name"], p["version"], db=data)
+        if found["status"] != "checked" or not found["advisories"]:
+            continue
+        worst = min((a["severity"] for a in found["advisories"]),
+                    key=lambda s: ADVISORY_ORDER.index(s) if s in SEVERITY_OF_ADVISORY else len(ADVISORY_ORDER))
+        out.append(SEVERITY_OF_ADVISORY.get(worst, "medium"))
+    return out
+
+
 def summary(doc, path, sending=True):
-    high = sum(1 for f in doc["findings"] if f["severity"] == "high")
-    medium = sum(1 for f in doc["findings"] if f["severity"] == "medium")
-    lines = [("What is sent: " if sending else "What the file holds: ") + "%d AI models, %d AI packages, %d MCP servers, %d model files, and %d problems (%d to fix first, %d worth fixing),"
-             % (len(doc["models"]), len(doc["packages"]), len(doc["mcp_servers"]), len(doc["model_files"]), len(doc["findings"]), high, medium),
+    severities = [f["severity"] for f in doc["findings"]] + package_problems(doc)
+    vulnerable = len(severities) - len(doc["findings"])
+    lines = [("What is sent: " if sending else "What the file holds: ") + "%d AI models, %d AI packages, %d MCP servers and %d model files,"
+             % (len(doc["models"]), len(doc["packages"]), len(doc["mcp_servers"]), len(doc["model_files"])),
              "  with their names, versions and file places inside the project.", "  " + (NEVER if sending else NEVER.replace("Never sent", "Never in it")),
+             "  KorelexOne will show %d %s: %d to fix first, %d worth fixing." % (len(severities), "problem" if len(severities) == 1 else "problems",
+                                                                              severities.count("high"), severities.count("medium"))
+             + (" 1 of them is an AI package with known security problems." if vulnerable == 1 else
+                " %d of them are AI packages with known security problems." % vulnerable if vulnerable else ""),
              ("  The exact result is saved here, so you can open it first: %s" if sending else "  Saved here: %s") % path]
     if not doc["completeness"]["complete"]:
         lines.append("  Some files could not be read, so KorelexOne will show this result as Incomplete, never as clear.")
@@ -100,7 +126,7 @@ def status(say=print):
     current = connection.load()
     say("Connected to KorelexOne project %s (%s)." % (current["project_id"], connection.server()) if current
         else "Not connected. Connect with:  aibom korelex connect")
-    say("This aibom's id for KorelexOne: %s" % engine_id())
+    say("aibom version code (KorelexOne shows it, and support may ask for it): %s" % engine_id())
 
 
 def result(run_dir, project_id, out=None, say=print):
@@ -129,7 +155,8 @@ def send_run(run_dir=None, yes=False, ask=None, say=print):
         for line in summary(doc, path):
             say(line)
         if ask is None:
-            raise Problem("The first send needs a yes: run it in a terminal, or add --yes once you have read %s." % path)
+            raise Problem("Before the first send, aibom asks you to confirm. Run the same command in a terminal and answer the question, "
+                          "or read %s and then add --yes." % path)
         if ask.select("Send it to KorelexOne?", [("Send", "send"), ("Not now", "no")]) != "send":
             say("Not sent.")
             return None
@@ -170,4 +197,4 @@ def after_scan(run_dir, ask=None, say=print):
     except KeyboardInterrupt:
         say("")
     except Exception as e:  # an offer never breaks the scan that came before it
-        say("Could not offer KorelexOne (%s)." % type(e).__name__)
+        say("aibom could not show the KorelexOne option (%s). Your scan is finished and saved." % type(e).__name__)

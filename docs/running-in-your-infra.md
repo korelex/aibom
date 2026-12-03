@@ -112,6 +112,13 @@ On every pull request it scans the repository, and:
 - writes the report to the job summary, starting with the verdict (passed or failed, each blocking risk with its file, line
   and fix, and what was found that does not block, such as known vulnerabilities), and keeps the results (report, AI-BOM, flags, SARIF) as an artifact named `aibom`.
 
+GitHub adds its own check, named `aibom`, for the code scanning results. With GitHub's default settings it turns red
+when a pull request adds a high security alert, even when `fail-on` is empty. Only real security problems are sent as
+security alerts: keys written in the code, risky MCP settings, risky model files and code that runs remote code. A
+model's lifecycle and licence (retired, deprecated, a floating alias, a licence to check) are sent as warnings or notes,
+so they show on the line but do not turn that check red. You can change the threshold in your repository's settings,
+under Code security, Code scanning, Protection rules.
+
 | Input | Default | Meaning |
 | --- | --- | --- |
 | `path` | `.` | the folder to scan, relative to the repository root |

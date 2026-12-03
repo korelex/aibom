@@ -66,5 +66,53 @@ class BundledKnowledge(unittest.TestCase):
             sys.path.remove(os.path.join(ROOT, "scripts"))
 
 
+class NeverDropAKnownModel(unittest.TestCase):
+    """LiteLLM and OpenRouter stop listing a model when it is retired or renamed, which is when customers most need
+    to hear about it. A rebuild keeps every model of the previous build, with its names."""
+
+    def run_carry(self, previous_models, previous_aliases, previous_names, models, aliases, names, today="2026-12-03"):
+        import tempfile
+        sys.path.insert(0, os.path.join(ROOT, "scripts"))
+        try:
+            import build_db
+            with tempfile.TemporaryDirectory() as tmp:
+                db_path, names_path = os.path.join(tmp, "ai_db.json"), os.path.join(tmp, "model_names.json")
+                with open(db_path, "w", encoding="utf-8") as fh:
+                    json.dump({"models": previous_models, "alias_index": previous_aliases}, fh)
+                with open(names_path, "w", encoding="utf-8") as fh:
+                    json.dump({"names": previous_names}, fh)
+                return build_db.carry_forward(models, aliases, names, today, db_path=db_path, names_path=names_path)
+        finally:
+            sys.path.remove(os.path.join(ROOT, "scripts"))
+
+    def test_a_model_the_sources_stopped_listing_is_kept_with_its_names(self):
+        old_model = {"id": "acme/old-1", "lifecycle": {"retirement_date": "2026-01-01"}}
+        models, aliases, names = {"acme/new-2": {"id": "acme/new-2"}}, {"new-2": {"canonical_id": "acme/new-2"}}, {"new-2": {}}
+        carried = self.run_carry({"acme/old-1": old_model, "acme/new-2": {"id": "acme/new-2", "stale": True}},
+                                 {"old-1": {"canonical_id": "acme/old-1"}, "new-2": {"canonical_id": "acme/new-2", "stale": True}},
+                                 {"old-1": {"provider": "acme"}}, models, aliases, names)
+        self.assertEqual(carried, 1)
+        self.assertEqual(models["acme/old-1"]["lifecycle"], {"retirement_date": "2026-01-01"})  # kept as it was
+        self.assertEqual(models["acme/old-1"]["unlisted_since"], "2026-12-03")
+        self.assertEqual(aliases["old-1"], {"canonical_id": "acme/old-1"})
+        self.assertIn("old-1", names)
+        self.assertNotIn("stale", models["acme/new-2"])  # a model still listed takes the new details
+        self.assertNotIn("stale", aliases["new-2"])
+
+    def test_the_first_unlisted_date_is_kept_on_later_rebuilds(self):
+        models = {}
+        self.run_carry({"acme/old-1": {"id": "acme/old-1", "unlisted_since": "2026-11-20"}}, {}, {}, models, {}, {})
+        self.assertEqual(models["acme/old-1"]["unlisted_since"], "2026-11-20")
+
+    def test_the_bundled_data_still_has_every_model_of_0_6_0(self):
+        """The 0.6.1 rebuild kept the 39 models LiteLLM and OpenRouter no longer list."""
+        with open(db.AI_DB_PATH, encoding="utf-8") as fh:
+            models = json.load(fh)["models"]
+        for key in ("minimax/minimax-m1", "mistralai/mistral-medium-3.1", "qwen/qwen-2.5-7b-instruct",
+                    "stabilityai/stable-diffusion-2-1"):
+            self.assertIn(key, models)
+            self.assertTrue(models[key].get("unlisted_since"), key)
+
+
 if __name__ == "__main__":
     unittest.main()

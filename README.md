@@ -302,7 +302,7 @@ turns it off.
 | `aibom korelex connect` | Keep the key from your project page |
 | `aibom korelex send [scan folder] [--yes]` | Send a finished scan (the newest by default) |
 | `aibom korelex result --project <id> [--out file]` | Write the result file only, to upload on the project page yourself. Sends nothing |
-| `aibom korelex status` | Say whether aibom is connected, and this aibom's id for KorelexOne |
+| `aibom korelex status` | Say whether aibom is connected, and its version code |
 | `aibom korelex disconnect` | Remove the key from this computer |
 
 ## What it does not do yet
