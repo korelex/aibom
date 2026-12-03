@@ -57,6 +57,13 @@ change is a readable diff.
 
 Use `--apply-curated` after a hand edit, so the pull request shows only your change and not a day of upstream drift.
 
+A full rebuild never drops a model. LiteLLM and OpenRouter stop listing a model when it is retired or renamed, which
+is when people most need to hear about it. A model from the previous build that the catalogues no longer list is kept
+as it was, with every name that pointed to it, and marked `unlisted_since` with the first date it was missed.
+
+Retirement and deprecation dates come only from `curated.json`: the catalogues do not give them reliably. When a
+provider announces a retirement, add a lifecycle record by hand (see the rules below), then run `--apply-curated`.
+
 Rules for curated records:
 
 - Every lifecycle record needs `source_url` (the provider's own page) and `checked` (the date you read it). Store
