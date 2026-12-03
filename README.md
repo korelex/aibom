@@ -25,28 +25,36 @@ result is an **AI bill of materials (AI-BOM)** in the CycloneDX 1.6 standard, pl
 - **Standard output.** A schema-validated CycloneDX 1.6 file that other SBOM tools can read.
 - **Runs locally.** A scan of a folder on your machine does not use the network, and aibom uploads nothing unless you choose to connect it to KorelexOne and send a result (see [Optional: keep results in KorelexOne](#optional-keep-results-in-korelexone)). Outside a scan, `aibom --version` and the guided menu check once a day for a newer release (see [Updating](#updating)).
 - **Measured accuracy.** On a blind test with five open-source apps it found 79% of the models named in their code,
-  and 99% of what it reported was correct. [How this was measured](benchmark/README.md).
+  and 99% of what it reported was correct (measured on 10 Nov 2026). [How this was measured](benchmark/README.md).
 
 ## Quick start
 
-You need **Python 3.9 or newer** and **Git**.
+You need **Python 3.9 or newer**. Install the newest release (see [Installation](#installation) for the details):
 
 ```bash
-git clone https://github.com/korelex/aibom.git
-cd aibom
-python -m venv .venv
-source .venv/bin/activate          # Windows PowerShell: .venv\Scripts\Activate.ps1
-python -m pip install .
+# Windows
+py -m pip install --upgrade "https://github.com/korelex/aibom/releases/download/v0.6.1/aibom-0.6.1-py3-none-any.whl"
+
+# macOS and Linux
+python3 -m venv ~/aibom-tool
+~/aibom-tool/bin/pip install --upgrade "https://github.com/korelex/aibom/releases/download/v0.6.1/aibom-0.6.1-py3-none-any.whl"
 ```
 
-Scan the small demo app that ships with the repository:
+Then scan your own code, or any public repository by its link (a link needs **Git**):
 
 ```bash
-aibom scan tests/fixtures/review-app
+aibom scan path/to/your/project
+aibom scan https://github.com/simonw/llm
 ```
+
+On Windows, if `aibom` is not recognised, use `py -m aibom_engine` with the same arguments. On macOS and Linux, run
+`~/aibom-tool/bin/aibom`, or add `~/aibom-tool/bin` to your `PATH`.
+
+A scan prints what it found, then where the results are. For the small demo app in this repository
+(`tests/fixtures/review-app`):
 
 ```text
-Scan finished in 0.27s: review-app
+Scan finished in 0.96s: review-app
 
   6    models used directly in the code
   2    names left out (only in comments, messages, tests or docs)
@@ -59,69 +67,78 @@ The main ones:
   meta-llama/Llama-2-7b-hf     Meta       chat        src/hf.py:4
   ...
 
+  6    AI packages (SDKs, agent frameworks, vector databases, MCP), 2 with known vulnerabilities (35 advisories)
+       3 not checked for vulnerabilities: no exact installed version (a range, or no lockfile)
+
+  1    model files (1 use pickle, 0 with a dangerous or hidden import, a Lambda layer or a misleading name)
+  1    place turns trust_remote_code on
+
+  2    MCP servers declared in the config files (2 local, 0 remote)
+
+  12   risk flags: 3 high, 7 medium, 2 low; plus 3 info notes (the report shows each one; flags.json lists them)
+
 Files in runs/review-app:
   report.html     the readable report: open it in a browser (aibom report runs/review-app)
   models.csv      the same list for a spreadsheet
   aibom.cdx.json  the standard AI-BOM file (valid CycloneDX 1.6)
 ```
 
-Open the report, which starts with a summary of the risks it found:
-
-```bash
-aibom report runs/review-app
-```
+Open the report with `aibom report runs/review-app`. It starts with the verdict and the serious risks, each with its
+file, line and fix:
 
 ```text
-Risks
-- Retired (API calls fail): 1 (claude-3-5-sonnet-20240620)
-- Deprecated (retirement scheduled, still works): 2 (gpt-4o, gpt-4o-mini)
-- Floating aliases (a dated snapshot exists to pin): 2 (gpt-4o, gpt-4o-mini)
-- Hugging Face models (pin a commit revision; this scan does not check for one): 2 (...)
-- Restricted licenses (flag for legal review): 2 (meta-llama/Llama-2-7b-hf, stabilityai/stable-diffusion-xl-base-1.0)
-- Unknown licenses: 0
-```
+Report only: 3 high risks found
 
-Then scan your own code, or any public repository by its link:
+| Severity | Problem                                                              | Where                 | How to fix                       |
+| HIGH     | The server is given access to a very broad part of the file system. | .cursor/mcp.json:3    | Give it only the folders it needs. |
+| HIGH     | The server is started through a shell string ... downloads and runs something. | .cursor/mcp.json:7 | Run a named program instead. |
+| HIGH     | This model is retired: calls to it fail.                            | src/agent.py:24       | Move to claude-sonnet-5-5.       |
 
-```bash
-aibom scan path/to/your/project
-aibom scan https://github.com/simonw/llm
+Also found, not blocking: 9 other risks, 35 known vulnerabilities in 2 packages, 3 packages not checked.
 ```
 
 ## Installation
 
-aibom is not published on PyPI yet, so it is installed from this repository.
+aibom is installed from its [GitHub releases](https://github.com/korelex/aibom/releases); it is not on PyPI yet. Each
+release lists the SHA-256 checksums of its files in `SHA256SUMS`. Use the newest version shown on the releases page.
 
-**macOS and Linux**
+**Windows (Command Prompt or PowerShell)**
+
+```powershell
+py -m pip install --upgrade "https://github.com/korelex/aibom/releases/download/v0.6.1/aibom-0.6.1-py3-none-any.whl"
+py -m aibom_engine --version
+```
+
+If `py` is not recognised, install Python from python.org and tick "Add python.exe to PATH", or use `python` instead.
+
+**macOS and Linux (Terminal)**
+
+macOS and many Linux systems refuse `pip install` outside a virtual environment, so aibom gets its own folder:
+
+```bash
+python3 -m venv ~/aibom-tool
+~/aibom-tool/bin/pip install --upgrade "https://github.com/korelex/aibom/releases/download/v0.6.1/aibom-0.6.1-py3-none-any.whl"
+~/aibom-tool/bin/aibom --version
+```
+
+On Debian and Ubuntu, if `python3 -m venv` fails, install the venv module first: `sudo apt install python3-venv`.
+
+**From a clone** (to contribute, or to try the demo app):
 
 ```bash
 git clone https://github.com/korelex/aibom.git
 cd aibom
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install .
-aibom --help
-```
-
-**Windows (PowerShell)**
-
-```powershell
-git clone https://github.com/korelex/aibom.git
-cd aibom
 python -m venv .venv
-.venv\Scripts\Activate.ps1
+source .venv/bin/activate          # Windows PowerShell: .venv\Scripts\Activate.ps1
 python -m pip install .
-aibom --help
+aibom scan tests/fixtures/review-app
 ```
 
 If PowerShell refuses to run `Activate.ps1` ("running scripts is disabled on this system"), you can skip activation
 and run the command from the environment directly: `.venv\Scripts\aibom.exe scan .`
 
-**Without a virtual environment**, `python -m pip install .` puts the `aibom` command in the scripts folder of the
-Python you ran it with. If your shell then says `aibom` is not recognised, that folder is not on your `PATH`;
-`python -m aibom_engine` works everywhere and takes the same arguments (`python -m aibom_engine scan .`).
-
-On Debian and Ubuntu, if `python3 -m venv` fails, install the venv module first: `sudo apt install python3-venv`.
+**If `aibom` is not recognised**, the folder pip put it in is not on your `PATH`. `python -m aibom_engine` (or
+`py -m aibom_engine` on Windows) works everywhere and takes the same arguments.
 
 **aibom inside your project folder is fine.** When you scan the project, aibom leaves out its own folder, any Python
 environment (a folder with `pyvenv.cfg`, whatever its name, or a conda environment) and its own earlier results, and
@@ -139,6 +156,9 @@ python -m pip install --upgrade https://github.com/korelex/aibom/releases/downlo
 ```
 
 If you installed from a clone, you can also run `git pull` in that folder, then `python -m pip install .`
+
+**The model and vulnerability data come with each release.** `aibom --version` shows the date of each, and a newer
+release brings newer data. Between releases the data does not change on your computer.
 
 The check reads one public address on `api.github.com` and sends nothing about you or your code (GitHub sees your IP
 address and your aibom version, as with any web request). It never runs during a scan, in CI or in a script, and
@@ -159,7 +179,7 @@ address and your aibom version, as with any web request). It never runs during a
 | `aibom vulns RUN` | The known vulnerabilities of a finished scan, worst first, with a fix plan (`--severity high` for high and worse, `--called` for packages your code calls, `--all` adds those only in a lockfile) |
 | `aibom sarif RUN` | Write the risk flags of a finished scan as SARIF for GitHub code scanning (`--prefix DIR` when the scanned folder is not the repository root) |
 | `aibom rebuild RUN` | Re-create the reports of a finished scan without scanning again |
-| `aibom --version` | The version, and the dates of the model data and the vulnerability data |
+| `aibom --version` | The version, the dates of the model data and the vulnerability data, and the version code (the exact build, which KorelexOne and support use) |
 
 `SOURCE` can be:
 
@@ -186,7 +206,9 @@ Useful options for `scan`:
 Run `aibom <command> --help` for every option.
 
 **In GitHub Actions**, aibom is an action: `uses: korelex/aibom@<commit-sha>` with `fail-on: high` fails a pull request
-on a high risk flag and shows each finding on its line. See [the setup](docs/running-in-your-infra.md#github-actions).
+on a high risk flag and shows each finding on its line. With `fail-on` empty it only reports. GitHub's own code
+scanning check turns red only for real security problems (keys, risky MCP settings, risky model files, remote code);
+a model's lifecycle and licence show as warnings. See [the setup](docs/running-in-your-infra.md#github-actions).
 
 To run aibom on your own servers, in CI, or without internet, see [Running aibom in your own infrastructure](docs/running-in-your-infra.md).
 
@@ -286,7 +308,12 @@ other AI risk work. This is off until you turn it on.
 3. Scan as usual, then run `aibom korelex send`, or answer **Send** when aibom offers it after a scan.
 
 The first time, aibom shows what will be sent and asks before sending. The exact result is saved next to the scan as
-`korelex-result.json`, so you can open it first.
+`korelex-result.json`, so you can open it first. It also says how many problems KorelexOne will show: KorelexOne adds
+one problem for each AI package with known security problems, and aibom counts them the same way, so the numbers
+match the project page.
+
+If KorelexOne refuses the result (for example, the key was cancelled), aibom shows KorelexOne's own reason and what to
+do. It says the network is the problem only when KorelexOne could not be reached at all.
 
 **What is sent:** the names and versions of the AI models, AI packages, MCP servers and model files found, the
 problems found, and the file and line where each one is.
@@ -305,6 +332,11 @@ turns it off.
 | `aibom korelex status` | Say whether aibom is connected, and its version code |
 | `aibom korelex disconnect` | Remove the key from this computer |
 
+**Automatic checks from GitHub.** KorelexOne can also give you a check file for a GitHub repository. It runs aibom in
+your own GitHub Actions on every change, shows each finding on the pull request, and sends the result to KorelexOne.
+No key is needed: GitHub's signed identity token proves which repository sent the result. The step that sends it is
+in this repository, in [`report/`](report/). Your code never leaves GitHub; the same facts as above are sent.
+
 ## What it does not do yet
 
 - Read Go, Java or C# dependencies, or draw which package needs which: the dependency files are read for what a
@@ -320,6 +352,7 @@ turns it off.
 - Find every model: about 1 in 5 is missed on unfamiliar code, mostly ids inside long lists and JSON catalogs.
   [Known misses](benchmark/README.md#known-misses).
 - Track the lifecycle of every model: sourced records cover OpenAI, Anthropic and Google models today.
+- Update its model and vulnerability data between releases: install a newer release for newer data.
 
 ## Contributing
 
