@@ -283,9 +283,9 @@ class Packaging(unittest.TestCase):
         wanted = text.replace("\\\n", " ").splitlines()
         self.assertEqual([w.split()[0].split("==")[0] for w in wanted], ["aibom", "PyYAML", "packaging"])
         self.assertTrue(all("--hash=sha256:" in w for w in wanted))
-        self.assertIn("/releases/download/v0.6.0/aibom-0.6.0-py3-none-any.whl", wanted[0])
-        self.assertIn("92c81c5f9c087a13e652894c1a562af7b1728870e3cbcf0f743d220a0ee1c914", wanted[0])
-        self.assertEqual(report.ENGINE_COMMIT, "b1e588f9575081bf5ab61e1e872241758b2ace11")  # the commit of v0.6.0
+        self.assertIn("/releases/download/v0.6.1/aibom-0.6.1-py3-none-any.whl", wanted[0])
+        self.assertIn("6942f267351bebfbce1a99245e0c91b6f87fa42cd12fab7e41586a902fbfc134", wanted[0])
+        self.assertEqual(report.ENGINE_COMMIT, "70aa94880dfac54a38c679080de33b5ba4feef9a")  # the commit of v0.6.1
 
     def test_the_action_installs_only_pinned_files_and_puts_no_input_into_a_script(self):
         action = yaml.safe_load(self.read("action.yml"))

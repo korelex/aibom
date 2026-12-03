@@ -17,8 +17,8 @@ import urllib.request
 
 SERVER = "https://one.korelex.ai"
 AUDIENCE_PREFIX = "https://one.korelex.ai/ci/"
-# The aibom that the check file's scan job runs: the 0.6.0 release that requirements.txt installs. Change them together.
-ENGINE_COMMIT = "b1e588f9575081bf5ab61e1e872241758b2ace11"
+# The aibom that the check file's scan job runs: the 0.6.1 release that requirements.txt installs. Change them together.
+ENGINE_COMMIT = "70aa94880dfac54a38c679080de33b5ba4feef9a"
 MAX_BYTES = 8 * 1024 * 1024  # the most KorelexOne accepts
 TIMEOUT = 60
 ATTEMPTS = 2
