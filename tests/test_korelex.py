@@ -256,11 +256,13 @@ KEY_REFUSED = {"code": "key.unknown", "message": "The key is not one KorelexOne 
 
 
 class EarlyAnswer:
-    """A stand-in for KorelexOne that answers before it has read the upload, the way it refuses a key: it reads the
-    request line and headers, answers at once, and closes the connection hard (a reset), as a busy server or proxy
-    does. A short request (the empty-body retry) is read in full and answered normally."""
+    """A stand-in for KorelexOne that does not read a big upload: it reads the request line and headers, then closes
+    the connection hard (a reset), as a busy server or proxy does. With answer_first=True it first sends its answer,
+    which the sender may or may not get to read (a race); with False it sends nothing, so the upload always breaks
+    and only the retry can explain why. A short request (the empty-body retry) is read in full and answered normally."""
 
-    def __init__(self, status=401, answer=KEY_REFUSED, retry_status=None, retry_answer=None):
+    def __init__(self, status=401, answer=KEY_REFUSED, retry_status=None, retry_answer=None, answer_first=False):
+        self.answer_first = answer_first
         self.status, self.answer = status, answer
         self.retry_status, self.retry_answer = retry_status or status, retry_answer or answer
         self.sock = socket.socket()
@@ -290,8 +292,9 @@ class EarlyAnswer:
                     rest += conn.recv(65536)
             status, answer = (self.status, self.answer) if early else (self.retry_status, self.retry_answer)
             payload = json.dumps(answer).encode()
-            conn.sendall(b"HTTP/1.1 %d X\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s"
-                         % (status, len(payload), payload))
+            if not early or self.answer_first:
+                conn.sendall(b"HTTP/1.1 %d X\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s"
+                             % (status, len(payload), payload))
             if early:  # hang up with a reset while the sender is still uploading
                 conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
             conn.close()
@@ -322,6 +325,19 @@ class SendModuleTest(unittest.TestCase):
         self.assertIn("The key is not one KorelexOne knows, or it was cancelled.", said)
         self.assertIn("(key.unknown)", said)
         self.assertNotIn("could not reach", said.lower())
+        self.assertEqual(len(server.requests), 2)  # the upload broke with no answer, so the reason came from the retry
+
+    def test_a_refused_key_is_shown_whether_or_not_its_first_answer_arrives(self):
+        """The real server sends its answer, then closes. Whether the sender reads it first is a race: either way the
+        person must see the key's problem."""
+        for _ in range(5):
+            server = EarlyAnswer(answer_first=True)
+            try:
+                with mock.patch.dict(os.environ, {"AIBOM_KORELEX_URL": "http://127.0.0.1:%d" % server.port}):
+                    with self.assertRaisesRegex(send.SendError, r"\(key\.unknown\)"):
+                        send.send(BIG, KEY)
+            finally:
+                server.close()
 
     def test_a_broken_upload_with_a_good_key_is_still_a_network_problem(self):
         """The retry with an empty body is refused for its content, not the key: then the first error was the network."""
