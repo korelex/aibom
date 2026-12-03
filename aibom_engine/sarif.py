@@ -25,6 +25,16 @@ INFO_URI = "https://github.com/korelex/aibom"
 RULES_URI = INFO_URI + "/blob/main/docs/how-it-works.md#risk-flags"
 LEVEL = {"high": "error", "medium": "warning", "low": "note", "info": "note"}
 SECURITY_SEVERITY = {"high": "8.0", "medium": "5.5", "low": "3.0", "info": "1.0"}   # GitHub: 7.0+ high, 4.0+ medium, 0.1+ low
+# A model's lifecycle and licence (retired, deprecated, floating alias, licence) are not security problems. GitHub turns a
+# pull request's code scanning check red for a new high security alert, or for a new "error", even when the customer
+# asked to be told only. So these rules get no security score and are at most a warning. Keys, MCP settings, model files
+# and remote code keep their security score and level.
+PLAIN_CATEGORIES = frozenset({"model"})
+PLAIN_LEVEL = {"high": "warning", "medium": "warning", "low": "note", "info": "note"}
+
+
+def _level(category, severity):
+    return (PLAIN_LEVEL if category in PLAIN_CATEGORIES else LEVEL)[severity]
 
 
 def _uri(path, prefix):
@@ -58,8 +68,9 @@ def build(flags, prefix=""):
             "fullDescription": {"text": f.title},
             "help": {"text": f.fix, "markdown": f"**Fix:** {f.fix}\n\nEvery rule is described in [how aibom works]({RULES_URI})."},
             "helpUri": RULES_URI,
-            "defaultConfiguration": {"level": LEVEL[worst[rid]]},
-            "properties": {"tags": ["security", "ai", f.category], "security-severity": SECURITY_SEVERITY[worst[rid]]},
+            "defaultConfiguration": {"level": _level(f.category, worst[rid])},
+            "properties": ({"tags": ["ai", f.category]} if f.category in PLAIN_CATEGORIES
+                           else {"tags": ["security", "ai", f.category], "security-severity": SECURITY_SEVERITY[worst[rid]]}),
         })
     index = {rid: i for i, rid in enumerate(ids)}
     results, skipped = [], 0
@@ -74,7 +85,7 @@ def build(flags, prefix=""):
         results.append({
             "ruleId": f.rule,
             "ruleIndex": index[f.rule],
-            "level": LEVEL[f.severity],
+            "level": _level(f.category, f.severity),
             "message": {"text": text},
             "locations": [location],
             "properties": {"severity": f.severity, "subject": f.subject},

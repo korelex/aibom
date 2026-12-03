@@ -6,6 +6,8 @@ import json
 import os
 import re
 import shutil
+import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -221,7 +223,7 @@ class KorelexTest(unittest.TestCase):
         connection.save(KEY, seen_result=True)
         with mock.patch.object(commands, "build", side_effect=RuntimeError("boom")):
             commands.after_scan(self.run_dir, ask=Ask("send"), say=self.say)  # must not raise
-        self.assertTrue(any(line.startswith("Could not offer KorelexOne") for line in self.said))
+        self.assertTrue(any(line.startswith("aibom could not show the KorelexOne option") for line in self.said))
         self.assertEqual(Recorder.got, [])
 
     def test_a_value_that_looks_like_a_key_is_withheld_not_sent(self):
@@ -249,11 +251,121 @@ class KorelexTest(unittest.TestCase):
         self.assertNotIn("KorelexOne", done.stdout)
 
 
+KEY_REFUSED = {"code": "key.unknown", "message": "The key is not one KorelexOne knows, or it was cancelled.",
+               "fix": "Create a new key."}
+
+
+class EarlyAnswer:
+    """A stand-in for KorelexOne that answers before it has read the upload, the way it refuses a key: it reads the
+    request line and headers, answers at once, and closes the connection hard (a reset), as a busy server or proxy
+    does. A short request (the empty-body retry) is read in full and answered normally."""
+
+    def __init__(self, status=401, answer=KEY_REFUSED, retry_status=None, retry_answer=None):
+        self.status, self.answer = status, answer
+        self.retry_status, self.retry_answer = retry_status or status, retry_answer or answer
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(8)
+        self.port, self.requests = self.sock.getsockname()[1], []
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self):
+        while True:
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                return
+            data = b""
+            while b"\r\n\r\n" not in data:
+                chunk = conn.recv(65536)
+                if not chunk:
+                    break
+                data += chunk
+            head, _, rest = data.partition(b"\r\n\r\n")
+            length = int(re.search(rb"(?i)content-length: *(\d+)", head).group(1))
+            self.requests.append(length)
+            early = length > 4096
+            if not early:
+                while len(rest) < length:
+                    rest += conn.recv(65536)
+            status, answer = (self.status, self.answer) if early else (self.retry_status, self.retry_answer)
+            payload = json.dumps(answer).encode()
+            conn.sendall(b"HTTP/1.1 %d X\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s"
+                         % (status, len(payload), payload))
+            if early:  # hang up with a reset while the sender is still uploading
+                conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            conn.close()
+
+    def close(self):
+        self.sock.close()
+
+
+BIG = {"filler": "x" * (4 * 1024 * 1024)}  # big enough that the upload is still going when the answer comes
+
+
 class SendModuleTest(unittest.TestCase):
     def test_an_unreachable_server_is_said_plainly(self):
         with mock.patch.dict(os.environ, {"AIBOM_KORELEX_URL": "http://127.0.0.1:9"}):
-            with self.assertRaisesRegex(send.SendError, "Could not reach KorelexOne"):
+            with self.assertRaisesRegex(send.SendError, "aibom could not reach KorelexOne .*internet connection or your company's proxy"):
                 send.send({"a": 1}, KEY)
+
+    def test_a_refused_key_shows_the_real_reason_even_when_the_upload_breaks(self):
+        """The live problem: a cancelled key made aibom say "Could not reach KorelexOne. Check your internet"."""
+        server = EarlyAnswer()
+        try:
+            with mock.patch.dict(os.environ, {"AIBOM_KORELEX_URL": "http://127.0.0.1:%d" % server.port}):
+                with self.assertRaises(send.SendError) as caught:
+                    send.send(BIG, KEY)
+        finally:
+            server.close()
+        said = str(caught.exception)
+        self.assertIn("The key is not one KorelexOne knows, or it was cancelled.", said)
+        self.assertIn("(key.unknown)", said)
+        self.assertNotIn("could not reach", said.lower())
+
+    def test_a_broken_upload_with_a_good_key_is_still_a_network_problem(self):
+        """The retry with an empty body is refused for its content, not the key: then the first error was the network."""
+        server = EarlyAnswer(retry_status=422, retry_answer={"code": "result.invalid", "message": "Not a result.", "fix": "Scan again."})
+        try:
+            with mock.patch.dict(os.environ, {"AIBOM_KORELEX_URL": "http://127.0.0.1:%d" % server.port}):
+                with self.assertRaises(send.SendError) as caught:
+                    send.send(BIG, KEY)
+        finally:
+            server.close()
+        self.assertIn("aibom could not reach KorelexOne", str(caught.exception))
+        self.assertNotIn("Not a result", str(caught.exception))
+        self.assertEqual(len(server.requests), 2)  # the upload, then one retry with an empty body, never more
+
+    def test_a_refusal_that_arrives_whole_is_shown_without_a_retry(self):
+        server = EarlyAnswer()
+        try:
+            with mock.patch.dict(os.environ, {"AIBOM_KORELEX_URL": "http://127.0.0.1:%d" % server.port}):
+                with self.assertRaisesRegex(send.SendError, r"\(key\.unknown\)"):
+                    send.send({"small": 1}, KEY)  # small: read in full, answered normally
+        finally:
+            server.close()
+        self.assertEqual(len(server.requests), 1)
+
+
+class SummaryTest(unittest.TestCase):
+    """The numbers aibom shows before sending match the project page: KorelexOne adds one problem for each AI package
+    with known security problems, as serious as its worst advisory."""
+
+    def doc(self, packages, severities):
+        return {"models": [], "packages": packages, "mcp_servers": [], "model_files": [], "completeness": {"complete": True},
+                "findings": [{"severity": s} for s in severities]}
+
+    def test_packages_with_known_security_problems_are_counted_like_korelexone(self):
+        packages = [{"ecosystem": "pypi", "name": "langchain-core", "version": "0.1.0"},  # a critical advisory in the data
+                    {"ecosystem": "pypi", "name": "openai", "version": "1.30.0"}]
+        self.assertEqual(commands.package_problems(self.doc(packages, [])), ["high"])
+        lines = commands.summary(self.doc(packages, ["high", "medium", "low", "info"]), "r.json")
+        self.assertIn("  KorelexOne will show 5 problems: 2 to fix first, 1 worth fixing. "
+                      "1 of them is an AI package with known security problems.", lines)
+
+    def test_no_package_problems_means_no_extra_sentence(self):
+        lines = commands.summary(self.doc([{"ecosystem": "pypi", "name": "openai", "version": "1.30.0"}], ["high"]), "r.json")
+        self.assertIn("  KorelexOne will show 1 problem: 1 to fix first, 0 worth fixing.", lines)
 
 
 if __name__ == "__main__":

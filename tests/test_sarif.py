@@ -34,8 +34,36 @@ class Shape(unittest.TestCase):
         run = doc["runs"][0]
         rules = {r["id"]: r for r in run["tool"]["driver"]["rules"]}
         self.assertEqual(rules["secret.api-key"]["properties"]["security-severity"], "8.0")        # the worst seen for the rule
-        self.assertEqual(rules["model.floating-alias"]["properties"]["security-severity"], "1.0")
+        self.assertNotIn("security-severity", rules["model.floating-alias"]["properties"])     # not a security problem
         self.assertEqual(sorted(r["level"] for r in run["results"]), ["error", "note", "note"])
+
+    def test_a_models_lifecycle_and_licence_never_turn_a_pull_request_red(self):
+        """GitHub fails the code scanning check for a new high security alert or a new error. A retired or deprecated
+        model, or its licence, is not a security problem: no security score, no "security" tag, at most a warning."""
+        model_rules = [("model.retired", "high"), ("model.deprecated", "medium"), ("model.license-restricted", "medium"),
+                       ("model.floating-alias", "low"), ("model.license-unknown", "info")]
+        doc, _ = sarif.build([flag(rule, sev, "app.py", i + 1, category="model") for i, (rule, sev) in enumerate(model_rules)])
+        run = doc["runs"][0]
+        for rule in run["tool"]["driver"]["rules"]:
+            self.assertNotIn("security-severity", rule["properties"], rule["id"])
+            self.assertNotIn("security", rule["properties"]["tags"], rule["id"])
+            self.assertIn(rule["defaultConfiguration"]["level"], ("warning", "note"), rule["id"])
+        levels = {r["ruleId"]: r["level"] for r in run["results"]}
+        self.assertEqual(levels["model.retired"], "warning")
+        self.assertNotIn("error", levels.values())
+
+    def test_real_security_problems_keep_their_score_and_level(self):
+        security = [("secret.api-key", "high", "secret"), ("mcp.shell-command", "high", "mcp"),
+                    ("model-file.dangerous-call", "high", "model-file"), ("code.trust-remote-code", "medium", "code")]
+        doc, _ = sarif.build([flag(rule, sev, "app.py", i + 1, category=cat) for i, (rule, sev, cat) in enumerate(security)])
+        run = doc["runs"][0]
+        rules = {r["id"]: r for r in run["tool"]["driver"]["rules"]}
+        for rule, sev, _ in security:
+            self.assertEqual(rules[rule]["properties"]["security-severity"], sarif.SECURITY_SEVERITY[sev], rule)
+            self.assertIn("security", rules[rule]["properties"]["tags"], rule)
+        self.assertEqual({r["ruleId"]: r["level"] for r in run["results"]},
+                         {"secret.api-key": "error", "mcp.shell-command": "error", "model-file.dangerous-call": "error",
+                          "code.trust-remote-code": "warning"})
 
     def test_the_place_is_the_file_and_line_and_a_whole_file_has_no_line(self):
         doc, _ = sarif.build([flag(file="src/my app.py", line=7), flag(file="models/m.pkl", line=0, rule="model-file.dangerous-call", category="model-file")])

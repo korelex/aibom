@@ -183,7 +183,7 @@ def version_text():
     except Exception:
         pass
     from .korelex import engine_id
-    return "aibom %s\n  model data:          %s\n  vulnerability data:  %s\n  id for KorelexOne:    %s" % (
+    return "aibom %s\n  model data:          %s\n  vulnerability data:  %s\n  version code:        %s" % (
         __version__, meta.get("built", "unknown"), (meta.get("vulnerabilities") or {}).get("fetched", "unknown"), engine_id())
 
 
@@ -596,7 +596,7 @@ def main():
     kxs = kx.add_subparsers(dest="korelex_cmd", required=True)
     kxs.add_parser("connect", help="keep the key from your KorelexOne project page (asked for, hidden; never on the command line)")
     kxs.add_parser("disconnect", help="remove the key from this computer")
-    kxs.add_parser("status", help="say whether aibom is connected, and this aibom's id for KorelexOne")
+    kxs.add_parser("status", help="say whether aibom is connected, and its version code")
     ks = kxs.add_parser("send", help="send a finished scan's result (default: the newest scan); the first time it shows what is sent and asks")
     ks.add_argument("run_dir", nargs="?")
     ks.add_argument("--yes", action="store_true", help="send without asking (only after you have read the result once)")
