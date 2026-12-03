@@ -259,6 +259,34 @@ def first_party_canonical(canonical_id, gateway_prefixes):
     return seg not in gateway_prefixes and seg not in ("unknown", "")
 
 
+def carry_forward(models: dict, alias_index: dict, legacy_names: dict, today: str,
+                  db_path: str | None = None, names_path: str | None = None) -> int:
+    """Add back every model of the previous build that this build no longer has, and the names that pointed to it.
+    Returns how many models were added back. A model added back keeps the date it was first missed."""
+    db_path, names_path = db_path or AI_DB_PATH, names_path or MODEL_NAMES_PATH
+    try:
+        with open(db_path, encoding="utf-8") as fh:
+            previous = json.load(fh)
+    except (OSError, ValueError):
+        return 0
+    carried = 0
+    for key, entry in previous.get("models", {}).items():
+        if key not in models:
+            models[key] = dict(entry, unlisted_since=entry.get("unlisted_since") or today)
+            carried += 1
+    for alias, entry in previous.get("alias_index", {}).items():
+        if alias not in alias_index and entry.get("canonical_id") in models:
+            alias_index[alias] = entry
+    try:
+        with open(names_path, encoding="utf-8") as fh:
+            previous_names = json.load(fh).get("names", {})
+    except (OSError, ValueError):
+        previous_names = {}
+    for name, entry in previous_names.items():
+        legacy_names.setdefault(name, entry)
+    return carried
+
+
 def build(offline: bool = False, from_existing: bool = False):
     """Compile ai_db.json. With from_existing=True nothing is fetched: the existing database is kept and only the
     curated overlay (curated.json) is re-applied on top of it. Use that for hand-curated changes, so the diff shows
@@ -555,6 +583,14 @@ def build(offline: bool = False, from_existing: bool = False):
             base = m.group(1) if m else ""
             if base in pinned_names and alias != base and entry["canonical_id"] == alias_index[base]["canonical_id"]:
                 entry["pinned_override"] = True
+
+    # Never drop a model we knew. LiteLLM and OpenRouter stop listing a model when it is retired or renamed, which is
+    # when customers most need to hear about it. A model from the previous build that the sources no longer list is
+    # kept as it was, with every name that pointed to it, and marked with the date it stopped being listed.
+    if not from_existing:
+        carried = carry_forward(models, alias_index, legacy_names, today)
+        if carried:
+            print(f"   Kept {carried} models that the sources no longer list (marked unlisted_since).")
 
     # 4. Build Packages & OSV Vulnerabilities
     packages_table = {}
